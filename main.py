@@ -1,6 +1,8 @@
 import itertools
 import os
 import uuid
+from enum import Enum
+
 import requests
 import db
 from fastapi import FastAPI, HTTPException, Request, status, File, Form, UploadFile, Depends
@@ -185,16 +187,22 @@ async def extra_redirect(work_id: int, extra: str):
     return RedirectResponse(f"/works/{work_id}")
 
 
-def removal_checks(work_id: int, author: str) -> None:
+class Directive(Enum):
+    NONE = 1
+    NO_HISTORY = 2
+
+
+def removal_checks(work_id: int, author: str) -> Directive:
     aa_endpoint = os.environ.get("AA_ENDPOINT")
     if aa_endpoint is None:
-        return
+        return Directive.NONE
 
     response = requests.get(f"{aa_endpoint}api/check_ao3_work_status?work_id={work_id}&authors={author}&site=ao3saver.com")
     if not response.ok:
         raise HTTPException(status_code=500, detail="Archive Alliance is not working! Contact the admin to let them know")
 
     directives = response.json()["directives"]
+    ret_directive = Directive.NONE
     for directive in directives:
         if directive["directive_type"] == "do_not_serve":
             raise HTTPException(status_code=404, detail="work not found")
@@ -204,6 +212,9 @@ def removal_checks(work_id: int, author: str) -> None:
             raise HTTPException(status_code=410, detail=f"This work has been removed at the request of the author. "
                                                         f"They have decided to leave the following note: "
                                                         f"{directive['directive_data']}")
+        if directive["directive_type"] == "no_history":
+            ret_directive = Directive.NO_HISTORY
+    return ret_directive
 
 
 @app.get("/works/{work_id}")
@@ -213,8 +224,8 @@ async def get_work(work_id: int, request: Request, version: int = None):
         if len(work_history) == 0:
             raise HTTPException(status_code=404, detail="work not found")
         newest_work = work_history.pop(0)
-        removal_checks(newest_work.work_id, newest_work.author)
-        if len(work_history) == 0:
+        directive = removal_checks(newest_work.work_id, newest_work.author)
+        if len(work_history) == 0 or directive == Directive.NO_HISTORY:
             return RedirectResponse(url=newest_work.permalink_url)
         return templates.TemplateResponse(
             request,
@@ -227,7 +238,10 @@ async def get_work(work_id: int, request: Request, version: int = None):
         raise HTTPException(status_code=404, detail="version not found")
     if storage_data.work_id != work_id:
         raise HTTPException(status_code=400, detail="invalid request")
-    removal_checks(storage_data.work_id, storage_data.author)
+    directive = removal_checks(storage_data.work_id, storage_data.author)
+    if directive == Directive.NO_HISTORY and storage_data.patch_of is not None:
+        raise HTTPException(status_code=410,
+                            detail="old versions of this work are no longer available at the request of the author")
 
     if request.headers.get("If-None-Match") == storage_data.sha1:
         return Response(status_code=304)
