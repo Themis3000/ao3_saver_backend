@@ -485,6 +485,7 @@ class Work(BaseModel):
     patch_of: int | None
     retrieved_from: str
     author: str | None
+    sha1: str
 
     @property
     def permalink_url(self) -> str:
@@ -506,7 +507,7 @@ class Work(BaseModel):
 def get_work_versions(work_id: int) -> List[Work]:
     cursor = conn.cursor()
     cursor.execute("""
-        SELECT storage_id, work_id, format, uploaded_time, updated_time, location, patch_of, retrieved_from, author
+        SELECT storage_id, work_id, format, uploaded_time, updated_time, location, patch_of, retrieved_from, author, sha1
         FROM works_storage
         WHERE work_id = %(work_id)s
         ORDER BY uploaded_time DESC;
@@ -522,9 +523,38 @@ def get_work_versions(work_id: int) -> List[Work]:
         location=result[5],
         patch_of=result[6],
         retrieved_from=result[7],
-        author=result[8]
+        author=result[8],
+        sha1=result[9]
     ) for result in results]
     return works
+
+
+# TODO: This is an apparent duplicate of the functionality of "get storage entry", fix that
+# The way this whole file is done is just terrible. This whole thing could use a refactor. Perhaps use sqlc?
+def get_work_version(storage_id: int) -> Work | None:
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT storage_id, work_id, format, uploaded_time, updated_time, location, patch_of, retrieved_from, author, sha1
+        FROM works_storage
+        WHERE storage_id = %(storage_id)s
+        ORDER BY uploaded_time DESC;
+    """, {"storage_id": storage_id})
+    result = cursor.fetchone()
+    cursor.close()
+    if result is None:
+        return None
+    return Work(
+        storage_id=result[0],
+        work_id=result[1],
+        format=result[2],
+        uploaded_time=result[3],
+        updated_time=result[4],
+        location=result[5],
+        patch_of=result[6],
+        retrieved_from=result[7],
+        author=result[8],
+        sha1=result[9]
+    )
 
 
 def object_exists(sha1: str):

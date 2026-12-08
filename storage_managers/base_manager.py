@@ -4,8 +4,7 @@ from abc import ABC, abstractmethod
 from typing import List
 from db import (get_head_work_storage_data, add_storage_entry, update_storage_patch,
                 get_storage_entry, WorkNotFound, SupportingObject, object_exists, create_object_entry,
-                create_object_index_entry, find_object_index_entry, SupportingCachedObject, StorageData)
-import uuid
+                create_object_index_entry, find_object_index_entry, SupportingCachedObject, Work)
 import bsdiff4
 import zlib
 from bs4.dammit import UnicodeDammit
@@ -59,7 +58,7 @@ class StorageManager(ABC):
             return None
         return self.get_file_compressed(head_work.location)
 
-    def get_work(self, storage_entry: StorageData) -> bytes:
+    def get_work(self, storage_entry: Work) -> bytes:
         if storage_entry is None:
             raise WorkNotFound("The archived work doesn't seem to exist.")
         storage_patches = []  # list of storage entries to be fetched for patching

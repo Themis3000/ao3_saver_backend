@@ -1,3 +1,5 @@
+import dataclasses
+import datetime
 import itertools
 import os
 import uuid
@@ -187,22 +189,21 @@ async def extra_redirect(work_id: int, extra: str):
     return RedirectResponse(f"/works/{work_id}")
 
 
-class Directive(Enum):
-    NONE = 1
-    NO_HISTORY = 2
-
-
-def removal_checks(work_id: int, author: str) -> Directive:
+def process_removals(works: List[db.Work]) -> List[db.Work]:
     aa_endpoint = os.environ.get("AA_ENDPOINT")
     if aa_endpoint is None:
-        return Directive.NONE
+        return works
 
-    response = requests.get(f"{aa_endpoint}api/check_ao3_work_status?work_id={work_id}&authors={author}&site=ao3saver.com")
+    work_id = works[0].work_id
+    authors = {work.author for work in works if work.author is not None}
+
+    response = requests.get(f"{aa_endpoint}api/check_ao3_work_status",
+                            params={"work_id": work_id, "authors": authors, "site": "ao3saver.com"})
     if not response.ok:
         raise HTTPException(status_code=500, detail="Archive Alliance is not working! Contact the admin to let them know")
 
     directives = response.json()["directives"]
-    ret_directive = Directive.NONE
+    return_works = works.copy()
     for directive in directives:
         if directive["directive_type"] == "do_not_serve":
             raise HTTPException(status_code=404, detail="work not found")
@@ -213,8 +214,13 @@ def removal_checks(work_id: int, author: str) -> Directive:
                                                         f"They have decided to leave the following note: "
                                                         f"{directive['directive_data']}")
         if directive["directive_type"] == "no_history":
-            ret_directive = Directive.NO_HISTORY
-    return ret_directive
+            most_recent = max(return_works, key=lambda work: work.updated_time)
+            return_works = [most_recent]
+        if directive["directive_type"] == "remove_before_date":
+            directive_datetime = datetime.datetime.fromisoformat(directive["directive_data"])
+            directive_timestamp = int(directive_datetime.timestamp())
+            return_works = [work for work in return_works if work.updated_time > directive_timestamp]
+    return return_works
 
 
 @app.get("/works/{work_id}")
@@ -223,33 +229,37 @@ async def get_work(work_id: int, request: Request, version: int = None):
         work_history = db.get_work_versions(work_id)
         if len(work_history) == 0:
             raise HTTPException(status_code=404, detail="work not found")
-        newest_work = work_history.pop(0)
-        directive = removal_checks(newest_work.work_id, newest_work.author)
-        if len(work_history) == 0 or directive == Directive.NO_HISTORY:
-            return RedirectResponse(url=newest_work.permalink_url)
+
+        work_history = process_removals(work_history)
+
+        if len(work_history) == 0:
+            raise HTTPException(status_code=404, detail="work not found")
+        if len(work_history) == 1:
+            return RedirectResponse(url=work_history[0].permalink_url)
+
         return templates.TemplateResponse(
             request,
             name="work_dl.jinja",
-            context={"newest_work": newest_work, "work_history": work_history, "request": request},
+            context={"newest_work": work_history[0], "work_history": work_history[1:], "request": request},
         )
 
-    storage_data = db.get_storage_entry(version)
-    if storage_data is None:
+    work_meta = db.get_work_version(version)
+    if work_meta is None:
         raise HTTPException(status_code=404, detail="version not found")
-    if storage_data.work_id != work_id:
+    if work_meta.work_id != work_id:
         raise HTTPException(status_code=400, detail="invalid request")
-    directive = removal_checks(storage_data.work_id, storage_data.author)
-    if directive == Directive.NO_HISTORY and storage_data.patch_of is not None:
+    work_allowed_list = process_removals([work_meta])
+    if len(work_allowed_list) == 0:
         raise HTTPException(status_code=410,
-                            detail="old versions of this work are no longer available at the request of the author")
+                            detail="This version of the work is longer available at the request of the author")
 
-    if request.headers.get("If-None-Match") == storage_data.sha1:
+    if request.headers.get("If-None-Match") == work_meta.sha1:
         return Response(status_code=304)
 
-    work = storage.get_work(storage_data)
+    work = storage.get_work(work_meta)
     return Response(content=work,
-                    media_type=db.format_mimetypes[storage_data.format],
-                    headers={"ETag": storage_data.sha1})
+                    media_type=db.format_mimetypes[work_meta.format],
+                    headers={"ETag": work_meta.sha1})
 
 
 @app.get("/objects/{obj_id}")
