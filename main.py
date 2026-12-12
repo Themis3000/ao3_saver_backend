@@ -214,7 +214,9 @@ def process_removals(works: List[db.Work]) -> List[db.Work]:
                                                         f"They have decided to leave the following note: "
                                                         f"{directive['directive_data']}")
         if directive["directive_type"] == "no_history":
-            most_recent = max(return_works, key=lambda work: work.updated_time)
+            most_recent: db.Work = max(return_works, key=lambda work: work.updated_time)
+            if most_recent.patch_of is not None:
+                return []
             return_works = [most_recent]
         if directive["directive_type"] == "remove_before_date":
             directive_datetime = datetime.datetime.fromisoformat(directive["directive_data"])
