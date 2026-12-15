@@ -198,7 +198,7 @@ def process_removals(works: List[db.Work]) -> List[db.Work]:
     authors = {work.author for work in works if work.author is not None}
 
     response = requests.get(f"{aa_endpoint}api/check_ao3_work_status",
-                            params={"work_id": work_id, "authors": authors, "site": "ao3saver.com"})
+                            params={"work_id": work_id, "authors": authors, "site": "fanficsaver.com"})
     if not response.ok:
         raise HTTPException(status_code=500, detail="Archive Alliance is not working! Contact the admin to let them know")
 
