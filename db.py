@@ -178,7 +178,7 @@ def get_job(client_name: str) -> None | JobOrder:
         SELECT
         FROM dispatches
         WHERE dispatches.job_id = queue.job_id
-        AND dispatches.dispatched_time > (NOW() - INTERVAL '00:01:30')
+        AND dispatches.dispatched_time > (NOW() - INTERVAL '00:03:00')
     )
     ORDER BY queue.submitted_time DESC
     LIMIT 1;
@@ -426,13 +426,18 @@ def submit_dispatch(dispatch_id: int, report_code: int, work: bytes, requesting_
     try:
         storage.store_work(work_id, work, int(time.time()), updated_time, submitted_by, file_format, supporting_objects,
                            title, author)
-    except DuplicateDetected:
+    except DuplicateDetected as duplicate_e:
         cursor = conn.cursor()
         cursor.execute("""
             UPDATE dispatches
             SET complete = true, found_as_duplicate = true, requesting_ip = %(requesting_ip)s
-            WHERE job_id = %(job_id)s
-        """, {"job_id": job_id, "requesting_ip": requesting_ip})
+            WHERE dispatch_id = %(dispatch_id)s
+        """, {"dispatch_id": dispatch_id, "requesting_ip": requesting_ip})
+        cursor.execute("""
+            UPDATE works_storage
+            SET updated_time = %(updated_time)s
+            WHERE storage_id = %(storage_id)s
+        """, {"updated_time": updated_time, "storage_id": duplicate_e.duplicate_id})
         cursor.close()
     else:
         cursor = conn.cursor()

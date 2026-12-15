@@ -40,7 +40,7 @@ class StorageManager(ABC):
         previous_head_work = get_head_work_storage_data(work_id, file_format)
         work_sha1 = hashlib.sha1(work).hexdigest()
         if previous_head_work is not None and previous_head_work.sha1 == work_sha1:
-            raise DuplicateDetected("The work being stored was found to be a duplicate.")
+            raise DuplicateDetected("The work being stored was found to be a duplicate.", previous_head_work.storage_id)
         storage_key = f"{work_id}_{work_sha1}"
         self.store_file_compressed(storage_key, work)
         storage_id = add_storage_entry(work_id, uploaded_time, updated_time, storage_key, retrieved_from, file_format,
@@ -122,4 +122,6 @@ class TooManyIterations(Exception):
 
 
 class DuplicateDetected(Exception):
-    pass
+    def __init__(self, message: str, duplicate_id: int):
+        super().__init__(message)
+        self.duplicate_id = duplicate_id
