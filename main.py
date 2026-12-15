@@ -54,6 +54,17 @@ async def home_page():
 
 @app.post("/report_work")
 async def report_work(work: WorkReport):
+    aa_endpoint = os.environ.get("AA_ENDPOINT")
+    if aa_endpoint is not None:
+        response = requests.get(f"{aa_endpoint}api/check_ao3_work_status",
+                                params={"work_id": work.work_id, "authors": work.author, "site": "fanficsaver.com"})
+        if not response.ok:
+            raise HTTPException(status_code=500, detail="Archive Alliance is not working! Contact the admin to let them know")
+        for directive in response.json()["directives"]:
+            if directive["directive_type"] in ["removed_notice", "removed_notice_note", "do_not_serve"]:
+                raise HTTPException(status_code=403, detail="This work has been removed from fanficsaver at the request of the author.")
+
+
     with db.ConnManager():
         job_id = db.queue_work(work.work_id, work.updated_time, work.format, work.reporter, work.title, work.author)
     if job_id is None:
