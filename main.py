@@ -1,14 +1,12 @@
-import dataclasses
 import datetime
 import itertools
 import os
 import uuid
-from enum import Enum
-
 import requests
 import db
 from fastapi import FastAPI, HTTPException, Request, status, File, Form, UploadFile, Depends
-from fastapi.responses import Response, RedirectResponse, StreamingResponse, FileResponse
+from fastapi.responses import Response, RedirectResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -45,11 +43,6 @@ class WorkReport(BaseModel):
     reporter: str
     title: str = None
     author: str = None
-
-
-@app.get("/")
-async def home_page():
-    return FileResponse("index.html")
 
 
 @app.post("/report_work")
@@ -332,3 +325,6 @@ async def search(request: Request, creds: HTTPBasicCredentials = Depends(securit
         name="search.jinja",
         context={"work_results": works}
     )
+
+# This should stay after all other endpoints
+app.mount("/", StaticFiles(directory="static", html=True), name="static")
